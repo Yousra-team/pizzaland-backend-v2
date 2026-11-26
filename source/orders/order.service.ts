@@ -88,7 +88,7 @@ async function sendOrderReceipt(orderNumber: string) {
             date: DateTime.fromJSDate(order.createdAt).setZone("Africa/Douala").toFormat("dd/MM/yyyy HH:mm"),
             itemsList,
             subtotal: String(order.subtotal),
-            discount: order.discount,
+            discount: order.discount.toString(),
             deliveryFee: String(deliveryFee),
             total: String(order.total),
             address,
@@ -253,6 +253,7 @@ export const placeOrder = async (req: Request, res: Response): Promise<void> => 
             }
 
             // Step 6: totals
+            // call function here
             const discount = 0;
             const total = subtotal - discount + deliveryFee;
 

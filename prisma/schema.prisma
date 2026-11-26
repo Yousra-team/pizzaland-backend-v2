@@ -169,6 +169,7 @@ enum paymentStatus {
   cancelled
 }
 
+
 // ─── Customer domain ──────────────────────────────────────────────────────────
 
 model Customers {
@@ -665,6 +666,7 @@ model Payments {
   method      paymentMethods
   provider    String
   status      paymentStatus
+  reference   String?        @unique
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 

@@ -23,10 +23,10 @@
     "dev": "doppler run -- tsx watch source/server.ts",
     "migrate": "doppler run -- npx prisma migrate dev",
     "studio": "doppler run -- npx prisma studio",
-    "prisma:generate": "prisma generate",
+    "generate": "prisma generate",
     "start:local": "doppler run -- node dist/server.js",
     "build": "prisma generate && tsc",
-    "start": "node dist/server.js",
+    "start": "prisma migrate deploy && node dist/server.js",
     "migrate:deploy": "prisma migrate deploy"
   },
   "devDependencies": {

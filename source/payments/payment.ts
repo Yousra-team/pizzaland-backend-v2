@@ -1,5 +1,5 @@
 import axios from "axios";
-import { Request, Response } from "express";
+import { application, Request, Response } from "express";
 import { DateTime } from "luxon";
 import * as z from "zod";
 import { prisma } from "../lib/prisma.js";
@@ -8,8 +8,9 @@ import {
   notifyPaymentSchema,
   methodSchema,
   paymentSchema,
+  depositSchema,
 } from "./paymentSchema.js";
-import { CreateIdentifier } from "../utilities/counter.js";
+import { CreateIdentifier, generateIdentifier } from "../utilities/counter.js";
 import { sendOrderPaymentConfirmationFR } from "../notifications/whatsapp templates/sendOrderPaymentConfirmation.js";
 
 
@@ -243,7 +244,6 @@ export const notifyPayment = async (req: Request, res: Response): Promise<void> 
   }
 };
 
-
 // ─── Is My Order Paid ────────────────────────────────────────────────────────
 
 export const isMyOrderPaid = async (req: Request, res: Response): Promise<void> => {
@@ -359,3 +359,176 @@ export const CreatePayment = async (req: Request, res: Response): Promise<void> 
   }
 };
 
+//________________________PAWAPAY APIS SECTION___________________________________
+export const makeDeposits = async (req: Request, res: Response): Promise<void> => {
+  try {
+
+    // 1. Validate input
+    const result = depositSchema.safeParse(req.body)
+    if(!result.success) {
+      const fieldErrors = z.flattenError(result.error)
+      res.status(400).json({message: "Bad Request", error: fieldErrors.fieldErrors})
+      return
+    }
+
+    const data = result.data
+
+    // 2. Idempotency check — has this reference been used already?
+    const existingPayment = await prisma.payments.findUnique({
+      where: { reference: data.reference }
+    })
+
+    if(existingPayment) {
+      res.status(200).json({
+        message: "Payment already processed",
+        status: existingPayment.status
+      })
+      return
+    }
+
+    // 3. Pick the PawaPay method based on the provider
+    let method: z.infer<typeof methodSchema>;
+    if(data.provider === "ORANGE_CMR") {
+      method = "ORANGE_MONEY_ONLINE"
+    } else if (data.provider === "MTN_MOMO_CMR") {
+      method = "MOMO_ONLINE"
+    } else {
+      res.status(400).json({message: "Incorrect operator"})
+      return
+    }
+
+    // 4. Check the env variable BEFORE building the URL
+    const baseUrl = process.env.PAWAPAY_BASE_URL
+    if(!baseUrl) {
+      console.log("PAWAPAY_BASE_URL is missing from env")
+      res.status(500).json({message: "Internal server error"})
+      return
+    }
+    const url = baseUrl + "v2/deposits"
+
+    // 5. Generate internal payment identifier
+    const paymentId = await CreateIdentifier("PAYMENT")
+    if(!paymentId) {
+      res.status(500).json({message: "Error generating payment identifier"})
+      return
+    }
+
+    // 6. Check order + create payment inside a transaction (prevents race condition)
+    let payment;
+    try {
+      payment = await prisma.$transaction(async (tx) => {
+
+        const order = await tx.orders.findUnique({
+          where: { number: data.orderNumber },
+          include: { Payments: { where: { status: { in: ["paid", "pending"] } } } }
+        })
+
+        if(!order) {
+          throw new Error("ORDER_NOT_FOUND")
+        }
+
+        let totalPaid = 0
+        for (const p of order.Payments) {
+          totalPaid = totalPaid + p.amount
+        }
+
+        if(totalPaid >= order.total) {
+          throw new Error("ALREADY_PAID")
+        }
+
+        if(totalPaid + data.amount > order.total) {
+          throw new Error("OVERPAYMENT")
+        }
+
+        return await tx.payments.create({
+          data: {
+            amount: data.amount,
+            id: paymentId,
+            status: "pending",
+            provider: "PAWAPAY",
+            method: method,
+            reference: data.reference,
+            orderNumber: order.number
+          }
+        })
+      })
+    } catch (err: any) {
+      if(err.message === "ORDER_NOT_FOUND") {
+        res.status(404).json({message: "Order does not exist"})
+        return
+      }
+      if(err.message === "ALREADY_PAID") {
+        res.status(400).json({message: "This order has already been paid"})
+        return
+      }
+      if(err.message === "OVERPAYMENT") {
+        res.status(400).json({message: "You are trying to pay too much"})
+        return
+      }
+      throw err
+    }
+
+    // 7. Call PawaPay. If anything goes wrong, delete our pending row.
+    let deposit;
+    try {
+      deposit = await axios.post(url, {
+        "depositId": payment.reference,
+        "amount": payment.amount,
+        "currency": "XAF",
+        "payer": {
+          "type": "MMO",
+          "accountDetails": {
+            "phoneNumber": data.phoneNumber,
+            "provider": data.provider
+          }
+        },
+        "customerMessage": "Pizzaland - Thank you",
+        "metadata": [
+          { orderNumber: payment.orderNumber }
+        ]
+      }, {
+        "headers": {
+          "Authorization": `Bearer ${process.env.PAWAPAY_API_TOKEN}`,
+          "Content-Type": "application/json"
+        },
+        "timeout": 15000,
+        "validateStatus": (status) => status < 500
+      })
+    } catch (axiosError) {
+      await prisma.payments.delete({ where: { id: payment.id } })
+      console.log("PawaPay call failed:", axiosError)
+      res.status(502).json({message: "Payment provider unreachable, please try again"})
+      return
+    }
+
+    // 8. Handle PawaPay's response
+    if(deposit.data.status === "REJECTED") {
+      await prisma.payments.delete({ where: { id: payment.id } })
+      console.log("Rejected:", JSON.stringify(deposit.data.failureReason, null, 2))
+      res.status(400).json({message: "Payment was rejected"})
+      return
+    }
+
+    if(deposit.data.status === "DUPLICATE_IGNORED") {
+      // PawaPay already has a deposit with this reference.
+      // Keep our row — the webhook will update it when PawaPay settles.
+      res.status(200).json({message: "Deposit already in progress"})
+      return
+    }
+
+    // 9. Deposit accepted by PawaPay (final status comes via webhook)
+    res.status(200).json({message: "Deposit Accepted Successfully"})
+
+  } catch (error) {
+    console.log(error)
+    res.status(500).json({message: "Internal server error"})
+  }
+};
+
+export const depositCallBack = async (req: Request , res: Response): Promise<void> => {
+  try {
+
+  }catch(error){
+    
+  }
+};

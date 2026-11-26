@@ -14,6 +14,10 @@ export const paymentStatuses = ["pending", "paid","cancelled"] as const;
 
 export const operators = ["CM_ORANGEMONEY" , "CM_MTNMOBILEMONEY"] as const;
 
+export const PAWAPAYPROVIDERENUMS = ["MTN_MOMO_CMR","ORANGE_CMR"];
+
+export const callBackStatus = ["COMPLETED","PROCESSING","FAILED"]
+
 export const paymentDetailsSchema = z.object({
     user : z.string(),
     phone : z.e164(),
@@ -41,4 +45,27 @@ export const paymentSchema = z.object({
    amount : z.number().int().positive(),
    method: methodSchema,
    provider: z.string(),
+});
+
+export const depositSchema = z.object({
+  amount: z.int("The amount should be an integer").positive("The amount can not be negative"),
+  phoneNumber: z.string().regex(
+  /^2376\d{8}$/,
+  "Phone number must be in format 2376XXXXXXXX"
+),
+  provider: z.enum(PAWAPAYPROVIDERENUMS),
+  orderNumber: z.string(),
+  reference: z.uuidv4("Reference must be valid")
+});
+
+export const depositCallBackSchema = z.object({
+  depositId : z.uuidv4("Should be a UUIDv4"),
+  status: z.enum(callBackStatus,"Must be a known enum"),
+  amount : z.int("Must be an integer").positive("Must not be negative"),
+  currency : z.string(),
+  country: z.string(),
+  failureReason: z.object({
+    failureCode : z.string(),
+    failureMessage: z.string()
+  })
 });

@@ -37,7 +37,7 @@ async function sendOrderReceiptFR(params: {
     date: string;
     itemsList: string;
     subtotal: string;
-    discount: number;
+    discount: string;
     deliveryFee: string;
     total: string;
     address: string;
