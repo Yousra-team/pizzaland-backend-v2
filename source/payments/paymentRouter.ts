@@ -4,7 +4,9 @@ import {
   notifyPayment,
   isMyOrderPaid,
   CreatePayment,
-  makeDeposits
+  makeDeposits,
+  depositCallBack,
+  refund
 } from "./payment.js";
 // import { authenticate } from "../auth/auth.middleware.js"; // adjust path to your real auth middleware
 
@@ -14,7 +16,7 @@ const router = Router();
 // Monetbil webhook. Must stay unauthenticated — Monetbil has no JWT.
 // It is protected by the service-key check inside notifyPayment.
 router.post("/notify", notifyPayment);
-//router.post("/deposits/callback") // Pawapay
+router.post("/deposits/callback", depositCallBack) // Pawapay
 //router.post("/payouts/callback")
 //router.post("/refunds/callback")
 //router.post("/checkouts/callback")
@@ -25,6 +27,7 @@ router.post("/initiate/online", /* authenticate, */ initiatePayment);
 router.post("/initiate", CreatePayment);
 router.post("/deposits" , makeDeposits) // PawaPay
 //router.post("/payouts")
+router.post("/refunds" , refund)
 
 
 

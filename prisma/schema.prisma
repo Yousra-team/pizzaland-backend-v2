@@ -169,6 +169,11 @@ enum paymentStatus {
   cancelled
 }
 
+enum refundStatus {
+ pending
+ completed
+ failed
+}
 
 // ─── Customer domain ──────────────────────────────────────────────────────────
 
@@ -552,6 +557,7 @@ model Orders {
   reviews              Reviews[]
   statusHistory        OrderStatusHistory[]
   pointsPayments       PointsTransaction[]
+  refunds              Refunds[]
   createdAt            DateTime             @default(now()) @map("created_at")
   updatedAt            DateTime             @updatedAt @map("updated_at")
 
@@ -670,8 +676,29 @@ model Payments {
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
+  refunds    Refunds[]
+
   @@index([orderNumber])
   @@map("order_payments")
+}
+
+model Refunds {
+  refundId      String    @unique
+  payment       Payments  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  paymentId     String    
+  order         Orders    @relation(fields: [orderId], references: [number], onDelete: Cascade)
+  orderId       String
+  amount        Int
+  reason        String?
+  provider      String
+  status        refundStatus
+  failureReason String?
+  initiatedBy   String
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  completedAt   DateTime?
+
 }
 
 // ─── Yousra Points (customer) ─────────────────────────────────────────────────

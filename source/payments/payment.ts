@@ -9,6 +9,9 @@ import {
   methodSchema,
   paymentSchema,
   depositSchema,
+  depositCallBackSchema,
+  refundSchema,
+  providerSchema,
 } from "./paymentSchema.js";
 import { CreateIdentifier, generateIdentifier } from "../utilities/counter.js";
 import { sendOrderPaymentConfirmationFR } from "../notifications/whatsapp templates/sendOrderPaymentConfirmation.js";
@@ -527,8 +530,127 @@ export const makeDeposits = async (req: Request, res: Response): Promise<void> =
 
 export const depositCallBack = async (req: Request , res: Response): Promise<void> => {
   try {
-
+      const result = depositCallBackSchema.safeParse(req.body)
+       if(!result.success) {
+      const fieldErrors = z.flattenError(result.error)
+      res.status(400).json({message: "Bad Request", error: fieldErrors.fieldErrors})
+      return
+    }
+     const data = result.data
+     
+    if(data.status == "COMPLETED") {
+      const payment = await prisma.payments.update({
+        where: {reference : data.depositId},
+        data: {
+          status : "paid",
+        }
+      })
+    } else if(data.status == "FAILED") {
+     const payment = await prisma.payments.update({
+        where: {reference : data.depositId},
+        data: {
+          status : "cancelled",
+        }
+      })
+    } 
+// I may need websockets here later
+    res.status(200)
   }catch(error){
-    
+    console.log(error)
+    res.status(500).json({message: "Internal server error"})
+  }
+};
+
+export const refund = async(req: Request , res: Response): Promise<void> => {
+  try {
+     const result = refundSchema.safeParse(req.body)
+       if(!result.success) {
+      const fieldErrors = z.flattenError(result.error)
+      res.status(400).json({message: "Bad Request", error: fieldErrors.fieldErrors})
+      return
+    }
+
+    const data = result.data
+
+    const payment = await prisma.payments.findUniqueOrThrow({
+      where: {id : data.paymentId},
+      select: {reference : true , orderNumber: true}
+    })
+
+    const baseUrl = process.env.PAWAPAY_BASE_URL
+
+    if(!baseUrl) {
+      console.log("PAWAPAY_BASE_URL is missing from env")
+      res.status(500).json({message: "Internal server error"})
+      return
+    };
+
+    const url: string = baseUrl + "v2/refunds"
+    let refund;
+    try {
+       refund = await axios.post(url, {
+        refundId : data.refundId,
+        depositId : payment.reference,
+        amount: data.amount,
+        currency: "XAF"
+      },
+      {
+        "headers": {
+          "Authorization": `Bearer ${process.env.PAWAPAY_API_TOKEN}`,
+          "Content-Type": "application/json"
+        },
+        "timeout": 15000,
+        "validateStatus": (status) => status < 500
+      })
+    } catch (axiosError) {
+      console.log("PawaPay call failed:", axiosError)
+      res.status(502).json({message: "Payment provider unreachable, please try again"})
+      return
+    }
+
+    if(refund.data.status =="REJECTED") {
+      const reason = refund.data.failureReason.failureMessage
+      const errorCode = refund.data.failureReason.failureCode
+      await prisma.refunds.create({
+    data: {
+      refundId: data.refundId,
+      paymentId: data.paymentId,
+      orderId: payment.orderNumber,
+      amount: data.amount || refund.data.amount,
+      reason: data.reason,
+      provider: "PAWAPAY",
+      status: "failed",
+      failureReason: `${errorCode}: ${reason}`,
+      initiatedBy: "MATRICULE",
+    }
+  })
+      res.status(400).json({message: "The refund failed", reason , errorCode})
+      console.log("REJECTED BECAUSE :", JSON.stringify(reason) , "Error code :" , JSON.stringify(errorCode))
+      return
+    };
+
+    if(refund.data.status =="DUPLICATE_IGNORED") {
+      res.status(200).json({message: "This refund is currently processing"})
+      return
+    };
+
+    let provider: z.infer<typeof providerSchema> = "PAWAPAY"
+    const Createrefund = await prisma.refunds.create({
+      data: {
+         refundId : data.refundId,
+         paymentId: data.paymentId,
+         orderId: payment.orderNumber,
+         amount: data.amount || refund.data.amount, 
+         reason : data.reason,
+         provider: provider,
+         status: "pending",
+         initiatedBy: "MATRICULE", // I need to come back here once hr and employees can communicate
+      }
+    });
+
+    res.status(200).json({message: "Refund initiated successfully" , Createrefund})
+  } catch (error) {
+    console.log(error)
+    res.status(500).json({message: "Internal server error"})
   }
 };

@@ -7,6 +7,6 @@ export default defineConfig({
     path: "prisma/migrations",
   },
   datasource: {
-    url: process.env["DIRECT_URL"], // CLI uses direct, port 5432
+    url: process.env["DIRECT_URL"],// CLI uses direct, port 5432
   },
 });

@@ -16,14 +16,16 @@ export const operators = ["CM_ORANGEMONEY" , "CM_MTNMOBILEMONEY"] as const;
 
 export const PAWAPAYPROVIDERENUMS = ["MTN_MOMO_CMR","ORANGE_CMR"];
 
-export const callBackStatus = ["COMPLETED","PROCESSING","FAILED"]
+export const callBackStatus = ["COMPLETED","PROCESSING","FAILED"];
+
+export const providers = ["MONETBILL", "PAWAPAY", "CASH"]
 
 export const paymentDetailsSchema = z.object({
     user : z.string(),
     phone : z.e164(),
     orderNumber : z.string(),
     amount: z.number().int().positive(),
-    operator: z.enum(operators), // make it an enum later
+    operator: z.enum(operators), // make it an enum laters
     locale: z.string(), // make it an enum later
 });
 
@@ -69,3 +71,12 @@ export const depositCallBackSchema = z.object({
     failureMessage: z.string()
   })
 });
+
+export const refundSchema = z.object({
+  paymentId : z.string(),
+  refundId: z.uuidv4(),
+  amount: z.int().positive().optional(),
+  reason: z.string()
+});
+
+export const providerSchema = z.enum(providers)
