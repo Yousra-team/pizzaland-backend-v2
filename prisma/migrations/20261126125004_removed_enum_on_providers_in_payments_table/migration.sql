@@ -1,12 +1,8 @@
-/*
-  Warnings:
+-- Backfill any NULLs so NOT NULL can be enforced
+UPDATE "order_payments" SET "provider" = 'MONETBIL' WHERE "provider" IS NULL;
 
-  - Changed the type of `provider` on the `order_payments` table. No cast exists, the column would be dropped and recreated, which cannot be done if there is data, since the column is required.
+-- Make sure the column is TEXT NOT NULL
+ALTER TABLE "order_payments" ALTER COLUMN "provider" SET NOT NULL;
 
-*/
--- AlterTable
-ALTER TABLE "order_payments" DROP COLUMN "provider",
-ADD COLUMN     "provider" TEXT NOT NULL;
-
--- DropEnum
-DROP TYPE "providers";
+-- Drop the orphan enum left by the earlier failed migration
+DROP TYPE IF EXISTS "providers";
