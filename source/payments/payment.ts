@@ -528,38 +528,42 @@ export const makeDeposits = async (req: Request, res: Response): Promise<void> =
   }
 };
 
-export const depositCallBack = async (req: Request , res: Response): Promise<void> => {
+export const depositCallBack = async (req: Request, res: Response): Promise<void> => {
   try {
-      const result = depositCallBackSchema.safeParse(req.body)
-       if(!result.success) {
+    const result = depositCallBackSchema.safeParse(req.body)
+    if (!result.success) {
       const fieldErrors = z.flattenError(result.error)
-      res.status(400).json({message: "Bad Request", error: fieldErrors.fieldErrors})
+      res.status(400).json({ message: "Bad Request", error: fieldErrors.fieldErrors })
       return
     }
-     const data = result.data
-     
-    if(data.status == "COMPLETED") {
-      const payment = await prisma.payments.update({
-        where: {reference : data.depositId},
-        data: {
-          status : "paid",
-        }
+    const data = result.data
+
+    if (data.status == "COMPLETED") {
+      const r = await prisma.payments.updateMany({
+        where: { reference: data.depositId, status: "pending" },
+        data: { status: "paid" }
       })
-    } else if(data.status == "FAILED") {
-     const payment = await prisma.payments.update({
-        where: {reference : data.depositId},
-        data: {
-          status : "cancelled",
-        }
+      if (r.count === 0) {
+        console.warn(`COMPLETED callback for unknown or already-processed deposit: ${data.depositId}`)
+      }
+    } else if (data.status == "FAILED") {
+      const r = await prisma.payments.deleteMany({
+        where: { reference: data.depositId, status: "pending" }
       })
-    } 
-// I may need websockets here later
-    res.status(200)
-  }catch(error){
+      if (r.count === 0) {
+        console.warn(`FAILED callback for unknown or already-processed deposit: ${data.depositId}`)
+      }
+    } else {
+      console.warn(`Unhandled PawaPay deposit status: ${data.status}`, data)
+    }
+
+    // I may need websockets here later
+    res.status(200).json({ received: true })
+  } catch (error) {
     console.log(error)
-    res.status(500).json({message: "Internal server error"})
+    res.status(500).json({ message: "Internal server error" })
   }
-};
+}
 
 export const refund = async(req: Request , res: Response): Promise<void> => {
   try {
